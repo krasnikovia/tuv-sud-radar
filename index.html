@@ -1,0 +1,1055 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station Radar · Regensburg pilot</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+/* Palette from the client's request PDF */
+:root{
+  --blue:#0046AD; --blue-2:#2E6FD8; --blue-ink:#00337F; --blue-soft:#E8F0FB;
+  --navy:#0B253B; --navy-2:#13344F; --navy-3:#1D4462;
+  --orange:#F73C00; --orange-ink:#A32800; --orange-soft:#FFEDE5;
+  --mint:#02ECA6; --mint-2:#00B386; --mint-ink:#03684C; --mint-soft:#DDFBF1;
+  --grey:#CCCDCE; --grey-2:#E7E8E8; --line:#E3E8EE; --warm:#F2EFED;
+  --bg:#F3F5F8; --surface:#FFFFFF; --surface-2:#F8FAFC;
+  --fg:#0B253B; --muted:#4E5E6E; --faint:#6A7886;
+  --slate:#7C8796; --red:#B42318; --sky:#6FA0F0;
+  --font:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-xl:18px;
+  --shadow-1:0 1px 2px rgba(11,37,59,.06),0 1px 3px rgba(11,37,59,.08);
+  --shadow-2:0 8px 24px rgba(11,37,59,.12),0 2px 6px rgba(11,37,59,.08);
+  --shadow-3:0 24px 60px rgba(11,37,59,.25);
+  --side:420px; --panel:min(600px,calc(100vw - var(--side) - 120px));
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden}
+a{color:var(--blue)} a:hover{color:var(--blue-ink)}
+button{font-family:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.muted{color:var(--muted)}
+svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- app shell ---------- */
+.app{display:grid;grid-template-columns:var(--side) minmax(0,1fr);height:100vh}
+
+/* ---------- sidebar ---------- */
+.side{display:flex;flex-direction:column;min-height:0;background:var(--surface);border-right:1px solid var(--line);z-index:5}
+.brand{display:flex;align-items:center;gap:12px;padding:18px 20px;margin-bottom:14px;background:linear-gradient(135deg,var(--navy) 0%,var(--navy-3) 100%);color:#fff}
+.brand .mark{width:38px;height:38px;border-radius:11px;background:var(--blue);display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+.brand .mark svg{width:22px;height:22px;stroke:#fff}
+.brand h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.brand p{margin:1px 0 0;font-size:12px;color:rgba(255,255,255,.75)}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kpi{background:var(--surface);border-radius:var(--r-md);padding:12px 14px;box-shadow:var(--shadow-2);display:flex;align-items:center;gap:12px;min-width:0}
+.kpi .tx{min-width:0}
+.kpi b{display:block;font-size:22px;line-height:1.1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi span{display:block;font-size:11.5px;color:var(--muted);line-height:1.3}
+.kpi .ico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none}
+.kpi .ico svg{width:18px;height:18px}
+.k-blue .ico{background:var(--blue-soft);color:var(--blue)}
+.k-mint .ico{background:var(--mint-soft);color:var(--mint-ink)}
+.k-orange .ico{background:var(--orange-soft);color:var(--orange-ink)}
+.ring{flex:none;transform:rotate(-90deg)}
+.ring circle{fill:none}
+.ring .bgc{stroke:var(--grey-2)} .ring .fgc{stroke:var(--blue);stroke-linecap:round}
+
+.controls{padding:2px 16px 12px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.search{position:relative}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--faint);pointer-events:none}
+.search input{width:100%;height:40px;padding:0 12px 0 38px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2);font:inherit;color:var(--fg)}
+.search input:focus-visible{outline:2px solid var(--blue);outline-offset:0;background:#fff;border-color:var(--blue)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.chip:hover{border-color:var(--blue-2);color:var(--fg)}
+.chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.chip[aria-pressed="true"] .muted{color:rgba(255,255,255,.7)}
+.chip .sw{width:8px;height:8px;border-radius:50%}
+.row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{height:26px;padding:0 11px;border:0;border-radius:999px;background:transparent;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer}
+.seg button[aria-pressed="true"]{background:#fff;color:var(--fg);box-shadow:var(--shadow-1)}
+.sel{height:32px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;font:inherit;font-size:12.5px;color:var(--fg);max-width:100%;min-width:0}
+.more{font-size:12.5px}
+.more summary{cursor:pointer;color:var(--blue);font-weight:600;list-style:none;display:inline-flex;align-items:center;gap:4px;min-height:24px}
+.more summary::-webkit-details-marker{display:none}
+.more .row2{margin-top:8px;color:var(--muted)}
+
+.listhead{display:flex;justify-content:space-between;align-items:center;min-height:38px;padding:8px 20px 4px;font-size:12px;color:var(--muted)}
+.list{flex:1;overflow-y:auto;padding:4px 12px 16px;display:flex;flex-direction:column;gap:8px}
+.card{position:relative;display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);padding:13px 14px 12px 18px;cursor:pointer;transition:box-shadow .2s var(--ease),border-color .2s,transform .2s var(--ease)}
+.card::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 4px 4px 0;background:var(--net,var(--grey))}
+.card:hover{box-shadow:var(--shadow-2);transform:translateY(-1px)}
+.card[aria-current="true"]{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,70,173,.14),var(--shadow-2)}
+.card .top{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.card h3{margin:0;font-size:14px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.card .where{margin-top:2px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.card .nums{display:grid;grid-template-columns:1.1fr 1.3fr .7fr .7fr;gap:6px;margin-top:10px}
+.card .nums div{min-width:0}
+.card .nums b{display:block;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
+.card .nums small{display:block;font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+.card .foot{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+.mini{position:relative;display:grid;place-items:center;width:30px;height:30px;flex:none}
+.mini span{position:absolute;font-size:9.5px;font-weight:800}
+.list .empty{padding:30px 16px;text-align:center;color:var(--muted)}
+.list .empty b{display:block;color:var(--fg);font-size:15px;margin-bottom:4px}
+.sidefoot{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;font-weight:600;font-size:12.5px;color:var(--fg);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--blue);color:var(--blue)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.primary:hover{background:var(--blue-ink);color:#fff}
+.btn.sm{height:26px;padding:0 10px}
+.btn[hidden]{display:none}
+
+/* badges */
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill svg{width:13px;height:13px}
+.g-A{background:var(--mint-soft);color:var(--mint-ink)} .g-A i{background:var(--mint-2)}
+.g-B{background:var(--blue-soft);color:var(--blue-ink)} .g-B i{background:var(--blue-2)}
+.g-C{background:var(--grey-2);color:var(--muted)} .g-C i{background:var(--slate)}
+.g-D{background:#FDECEA;color:var(--red)} .g-D i{background:var(--red)}
+.p-ins{background:var(--grey-2);color:var(--muted)} .p-ins i{background:var(--slate)}
+.pill.glass[data-tip],.hero .pill[data-tip]{cursor:help}
+[data-tip]{cursor:help}
+.card [data-tip]{cursor:inherit}
+.has-tip{text-decoration:underline dotted;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px}
+.tipbox{position:fixed;z-index:9999;max-width:300px;padding:8px 11px;border-radius:8px;background:var(--navy);color:#fff;font-size:12px;line-height:1.45;font-weight:500;box-shadow:var(--shadow-2);pointer-events:none;opacity:0;transform:translateY(2px);transition:opacity .12s,transform .12s;top:0;left:0}
+.tipbox.on{opacity:1;transform:none}
+.grade-why{align-items:flex-start}
+.grade-why ul{margin:6px 0 6px 16px;padding:0}
+.grade-why li{margin:2px 0}
+.gl{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;font-weight:800;font-size:17px}
+.p-flag{background:var(--orange-soft);color:var(--orange-ink)}
+.p-net{background:#fff;color:var(--blue-ink);border:1px solid #C9D8F0}
+.conf{font-size:10.5px;font-weight:700;border-radius:5px;padding:2px 6px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
+.c-high{color:var(--mint-ink);background:var(--mint-soft)}
+.c-medium{color:var(--orange-ink);background:var(--orange-soft)}
+.c-low{color:var(--navy);background:var(--warm)}
+.c-no_data{color:var(--muted);background:var(--grey-2)}
+
+/* ---------- map ---------- */
+.stage{position:relative;min-width:0;min-height:0}
+#map{position:absolute;inset:0;z-index:0;background:#E9EEF2}
+.leaflet-container{font-family:var(--font)}
+.leaflet-tile-pane{filter:saturate(.45) brightness(1.04) contrast(.92)}
+.overlay{position:absolute;top:16px;left:16px;right:66px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:10px;pointer-events:none}
+.overlay>*{pointer-events:auto}
+.overlay .kpis{width:min(920px,100%)}
+body.has-panel .overlay .kpis{display:none}
+body.has-panel .overlay{right:calc(var(--panel) + 36px)}
+body.has-panel .layers{max-width:calc(100% - var(--panel) - 60px)}
+.maptitle{background:rgba(255,255,255,.95);backdrop-filter:blur(6px);border-radius:var(--r-md);box-shadow:var(--shadow-2);padding:10px 14px;max-width:min(440px,100%)}
+.maptitle b{display:block;font-size:13.5px}
+.maptitle span{font-size:12px;color:var(--muted)}
+.layers{position:absolute;left:16px;bottom:24px;z-index:3;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 32px)}
+.layers[hidden]{display:none}
+.layers .chip{background:#fff;box-shadow:var(--shadow-1);border-color:transparent;color:var(--fg)}
+.layers .chip[aria-pressed="false"]{background:rgba(255,255,255,.85);color:var(--muted)}
+.layers .chip[aria-pressed="false"] .sw{background:transparent!important;box-shadow:inset 0 0 0 2px var(--slate)}
+.layers .chip[aria-pressed="true"] .muted{color:var(--muted)}
+.leaflet-bar a{width:34px!important;height:34px!important;line-height:34px!important}
+.leaflet-tooltip.tt{background:var(--navy);color:#fff;border:0;border-radius:8px;box-shadow:var(--shadow-2);font-weight:600;font-size:12px;padding:5px 9px}
+.leaflet-tooltip-top.tt::before{border-top-color:var(--navy)}
+.leaflet-popup-content-wrapper{border-radius:12px;box-shadow:var(--shadow-2)}
+.leaflet-popup-content{margin:12px 14px;font-size:12.5px;line-height:1.45}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:var(--navy);border:2.5px solid #fff;box-shadow:0 3px 10px rgba(11,37,59,.4);display:grid;place-items:center;transition:transform .2s var(--ease)}
+.pin svg{transform:rotate(45deg);width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pin.int{background:var(--blue)}
+.pin.on{background:var(--orange);transform:rotate(-45deg) scale(1.25)}
+.pinwrap{position:relative;width:30px;height:30px}
+.pulse{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(247,60,0,.25);animation:pulse 1.8s ease-out infinite;pointer-events:none}
+@keyframes pulse{from{transform:scale(.3);opacity:1}to{transform:scale(1.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:.35}.card,.panel{transition:none!important}}
+
+/* ---------- detail panel ---------- */
+.panel{position:absolute;top:12px;right:12px;bottom:12px;width:var(--panel);z-index:4;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-3);display:flex;flex-direction:column;overflow:hidden;transform:translateX(calc(100% + 24px));transition:transform .35s var(--ease),visibility 0s linear .35s;visibility:hidden}
+.panel.open{transform:none;visibility:visible;transition:transform .35s var(--ease)}
+.pscroll{flex:1;overflow-y:auto;min-height:0}
+.hero{position:relative;height:230px;background:linear-gradient(135deg,var(--navy),var(--blue));color:#fff;overflow:hidden}
+.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,37,59,.35) 0%,rgba(11,37,59,.15) 35%,rgba(11,37,59,.92) 100%)}
+.hero .tools{position:absolute;top:12px;left:14px;right:12px;z-index:2;display:flex;justify-content:space-between;align-items:center}
+.hero .tools div{display:flex;gap:6px;align-items:center}
+.ibtn{width:36px;height:36px;border:0;border-radius:10px;background:rgba(11,37,59,.55);backdrop-filter:blur(6px);color:#fff;display:grid;place-items:center;cursor:pointer}
+.ibtn:hover{background:rgba(11,37,59,.85)}
+.hero .tools span{font-size:12px;font-weight:600;background:rgba(11,37,59,.55);padding:5px 10px;border-radius:999px}
+.hero .txt{position:absolute;left:22px;right:70px;bottom:16px;z-index:2}
+.hero h2{margin:6px 0 2px;font-size:24px;font-weight:750;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere;text-shadow:0 1px 8px rgba(0,0,0,.25)}
+.hero .addr{font-size:13px;color:rgba(255,255,255,.9);overflow-wrap:anywhere}
+.hero .addr a{color:var(--mint)}
+.hero .photo-btn{position:absolute;right:14px;bottom:16px;z-index:2}
+.hero :focus-visible{outline-color:var(--mint)}
+.pill.glass{background:rgba(255,255,255,.18);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:16px 20px 4px}
+.stat{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px 12px;min-width:0;position:relative;overflow:hidden}
+.stat::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent,var(--blue))}
+.stat small{display:block;font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+.stat b{display:block;font-size:19px;font-weight:750;letter-spacing:-.01em;margin:3px 0 4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stat .sub{font-size:11px;color:var(--muted)}
+.alerts{display:flex;flex-direction:column;gap:8px;padding:12px 20px 0}
+.alert{display:flex;gap:10px;padding:11px 13px;border-radius:var(--r-md);font-size:12.5px;border:1px solid}
+.alert svg{margin-top:1px;flex:none}
+.alert b{display:block;margin-bottom:1px}
+.alert.warn{background:var(--orange-soft);border-color:#FFCDB8}
+.alert.warn svg{color:var(--orange-ink)}
+.alert.info{background:var(--surface-2);border-color:var(--line);color:var(--muted)}
+.alert a{overflow-wrap:anywhere}
+.tabs{position:sticky;top:0;z-index:2;display:flex;gap:4px;padding:12px 20px 0;background:var(--surface);border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border:0;background:transparent;font-size:13px;font-weight:650;color:var(--muted);cursor:pointer;white-space:nowrap;box-shadow:inset 0 -3px 0 transparent}
+.tabs button:hover{color:var(--fg)}
+.tabs button[aria-selected="true"]{color:var(--fg);box-shadow:inset 0 -3px 0 var(--orange)}
+.tabs .n{font-size:11px;background:var(--grey-2);color:var(--muted);border-radius:6px;padding:1px 6px}
+.tabs button[aria-selected="true"] .n{background:var(--navy);color:#fff}
+.tabbody{padding:18px 20px 28px;display:flex;flex-direction:column;gap:18px;background:var(--surface-2);min-height:300px}
+.sec{display:flex;flex-direction:column;gap:10px}
+.sec>h4{margin:0;font-size:11.5px;font-weight:800;color:var(--navy);text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
+.sec>h4::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--orange)}
+.sec>p{margin:0;font-size:12px;color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.fact{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:12px 13px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow-wrap:anywhere}
+.fact .ft{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fact .fl{font-size:11.5px;color:var(--muted);font-weight:600}
+.fact .fv{font-size:15px;font-weight:700}
+.fact .fv.none{font-size:13px;font-weight:500;color:var(--faint)}
+.fact q{display:block;font-size:12px;font-style:italic;color:var(--muted);padding-left:8px;border-left:2px solid var(--grey)}
+.fact q::before,.fact q::after{content:""}
+.fact .m{font-size:11.5px;color:var(--muted)}
+.fact .src{font-size:11.5px;color:var(--faint)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:#fff;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--fg);text-decoration:none}
+a.tag:hover{border-color:var(--blue);color:var(--blue)}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.tbl table{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{background:var(--navy);color:#fff;font-weight:600;font-size:11.5px;text-align:left;padding:9px 12px;white-space:nowrap}
+.tbl td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.tbl tr.go{cursor:pointer}
+.tbl tr.go:hover td{background:var(--blue-soft)}
+.tbl tr.go:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.person{display:flex;gap:11px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:12px;min-width:0}
+.avatar{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;background:var(--navy-3)}
+.avatar.management{background:var(--blue)} .avatar.engineer{background:var(--mint-ink)} .avatar.office{background:var(--slate)}
+.person .pn{font-weight:700;font-size:13.5px;overflow-wrap:anywhere}
+.person .pr{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.person .ps{font-size:11.5px;margin-top:4px;overflow-wrap:anywhere}
+.site{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.site-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;background:var(--blue-soft)}
+.site-h b{font-size:13.5px}
+.site-h .src{font-size:11.5px;color:var(--muted)}
+.site-b{padding:14px;display:flex;flex-direction:column;gap:12px}
+.svc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.svc .s{border-radius:var(--r-md);padding:10px;background:var(--surface-2);border:1px solid var(--line);min-width:0}
+.svc .s small{display:block;font-size:10.5px;font-weight:700;color:var(--faint);letter-spacing:.04em}
+.svc .s b{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:15px;margin-top:2px}
+.svc .s.yes{background:var(--mint-soft);border-color:#B8F2DD}
+.svc .s.yes b{color:var(--mint-ink)}
+.svc .s.nd b{color:var(--faint);font-size:13px;font-weight:600}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.site details{margin:14px 0}
+.site summary{cursor:pointer;font-weight:650;margin-bottom:8px}
+.gallery button{position:relative;padding:0;border:0;border-radius:var(--r-md);overflow:hidden;cursor:zoom-in;background:var(--grey-2);aspect-ratio:4/3}
+.gallery img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s var(--ease)}
+.gallery button:hover img{transform:scale(1.05)}
+.gallery .used{box-shadow:0 0 0 3px var(--blue)}
+.gallery .kind{position:absolute;left:6px;bottom:6px;font-size:10.5px;font-weight:700;background:rgba(11,37,59,.78);color:#fff;border-radius:5px;padding:2px 6px}
+.gallery .lane{position:absolute;right:6px;top:6px;font-size:10.5px;font-weight:800;background:var(--blue);color:#fff;border-radius:5px;padding:2px 6px}
+.notes{font-size:11.5px;color:var(--muted);margin:0}
+.bars{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);padding:14px}
+.bar{display:grid;grid-template-columns:170px minmax(0,1fr) 36px;gap:10px;align-items:center;font-size:12.5px}
+.bar .lbl{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.bar .trk{height:10px;background:var(--grey-2);border-radius:999px;overflow:hidden}
+.bar .fill{display:block;height:100%;border-radius:999px;transform-origin:left;animation:grow .7s var(--ease) both}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.bar .fill{animation:none}}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.zone-empty{background:#fff;border:1px dashed var(--grey);border-radius:var(--r-md);padding:22px;text-align:center;color:var(--muted)}
+.zone-empty b{display:block;color:var(--fg);margin-bottom:4px}
+
+/* ---------- welcome card (no firm selected) ---------- */
+.hint{position:absolute;right:24px;bottom:28px;z-index:3;width:min(340px,calc(100% - 48px));background:var(--navy);color:#fff;border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-3)}
+.hint b{display:block;font-size:14px;margin-bottom:4px}
+.hint p{margin:0 0 12px;font-size:12.5px;color:rgba(255,255,255,.8)}
+.hint .btn{background:var(--mint);border-color:var(--mint);color:var(--navy)}
+.hint .btn:hover{background:#fff;border-color:#fff;color:var(--navy)}
+.hint :focus-visible{outline-color:var(--mint)}
+.hint[hidden]{display:none}
+
+/* ---------- lightbox ---------- */
+.lb{width:min(1200px,94vw);max-height:94vh;padding:0;border:0;border-radius:var(--r-lg);background:var(--navy);color:#fff;overflow:hidden}
+.lb::backdrop{background:rgba(6,20,33,.86)}
+.lb-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px 10px 18px;font-size:13px;color:rgba(255,255,255,.8)}
+.lb-stage{position:relative;display:flex;align-items:center;justify-content:center;background:#061624;min-height:260px}
+.lb-stage img{display:block;max-width:100%;max-height:72vh;object-fit:contain}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:26px;line-height:1;cursor:pointer}
+.lb-nav:hover{background:var(--orange)}
+.lb-nav.prev{left:12px} .lb-nav.next{right:12px}
+.lb-nav[hidden]{display:none}
+.lb-cap{padding:12px 18px 16px;font-size:12.5px;color:rgba(255,255,255,.85);overflow-wrap:anywhere}
+.lb-cap a{color:var(--mint)}
+.lb :focus-visible{outline-color:var(--mint)}
+
+/* ---------- smaller screens ---------- */
+@media (max-width:1180px){ .kpi .ico,.kpi .ring{display:none} :root{--side:360px;--panel:min(560px,calc(100vw - var(--side) - 40px))} .card .nums{grid-template-columns:repeat(2,minmax(0,1fr))} .stats{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:860px){
+  body{overflow:auto}
+  .app{display:flex;flex-direction:column;height:auto}
+  .side{display:contents}
+  .brand{order:0;margin:0}
+  .controls{padding-top:14px}
+  .controls,.listhead,.list,.sidefoot{order:2;background:var(--surface)}
+  .list{overflow:visible}
+  .stage{order:1;height:52vh;min-height:320px}
+  .panel{position:fixed;inset:0;width:auto;border-radius:0;z-index:50}
+  .svc{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bar{grid-template-columns:120px minmax(0,1fr) 30px}
+  .hint{display:none}
+  .overlay{top:10px;left:10px;right:56px}
+  .overlay .kpis{display:none}
+  .maptitle{display:none}
+  .layers{left:10px;bottom:16px}
+  .chip,.seg button,.sel,.btn{min-height:40px}
+  .ibtn{width:44px;height:44px}
+}
+.lang{display:inline-flex;flex:none;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;gap:2px}
+.lang button{height:26px;min-width:34px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:rgba(255,255,255,.8);font-size:12px;font-weight:700;cursor:pointer}
+.lang button[aria-pressed="true"]{background:#fff;color:var(--navy)}
+.lang :focus-visible{outline-color:var(--mint)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" data-i18n-aria="aFirms">
+    <div class="brand">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/></svg></div>
+      <div style="min-width:0;flex:1"><h1>Station Radar</h1><p data-i18n="brandSub"></p></div>
+      <div class="lang" role="group" data-i18n-aria="language"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
+    </div>
+    <div class="controls">
+      <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" data-i18n-ph="searchPh" data-i18n-aria="searchPh"></label>
+      <div class="chips" id="netChips" role="group" data-i18n-aria="network"></div>
+      <div class="row2">
+        <div class="seg" id="intSeg" role="group" data-i18n-aria="sInterest"></div>
+        <label class="row2" style="gap:6px;font-size:12px;color:var(--muted);margin-left:auto"><span data-i18n="sort"></span>
+          <select class="sel" id="sort"><option value="interest" data-i18n="sInterest"></option><option value="staff" data-i18n="sStaff"></option><option value="sites" data-i18n="sSites"></option><option value="coverage" data-i18n="sCoverage"></option><option value="name" data-i18n="sName"></option></select></label>
+      </div>
+      <details class="more"><summary data-i18n="moreFilters"></summary>
+        <div class="row2"><label for="fField" data-i18n="confOf" class="has-tip" data-tipk="confFilter"></label><select class="sel" id="fField"></select>
+          <label for="fConf" data-i18n="atLeast"></label><select class="sel" id="fConf"><option value="0" data-i18n="any"></option><option value="1" data-i18n="cLow"></option><option value="2" data-i18n="cMedium"></option><option value="3" data-i18n="cHigh"></option></select></div>
+      </details>
+    </div>
+    <div class="listhead"><span id="count" role="status"></span><button class="btn sm" type="button" id="reset" hidden data-i18n="clear"></button></div>
+    <div class="list" id="list" role="list"></div>
+    <div class="sidefoot"><span data-i18n="footNote"></span><a class="btn primary" href="client_table_Firms.csv" download><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="export"></span></a></div>
+  </aside>
+
+  <main class="stage">
+    <div id="map" role="region" data-i18n-aria="aMap"></div>
+    <div class="overlay"><div class="kpis" id="kpis"></div><div class="maptitle" id="mapTitle"></div></div>
+    <div class="layers" id="layers" hidden></div>
+    <div class="hint" id="hint"><b data-i18n="hintT"></b><p data-i18n="hintP"></p><button class="btn" type="button" id="hintGo" data-i18n="hintGo"></button></div>
+    <section class="panel" id="panel" data-i18n-aria="aPanel" aria-hidden="true"></section>
+  </main>
+</div>
+
+<dialog class="lb" id="lb" data-i18n-aria="aViewer">
+  <div class="lb-top"><span id="lbCount"></span><button class="ibtn" type="button" id="lbClose" data-i18n-aria="aClosePhoto"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  <div class="lb-stage"><button class="lb-nav prev" type="button" id="lbPrev" data-i18n-aria="aPrevPhoto">‹</button><img id="lbImg" alt=""><button class="lb-nav next" type="button" id="lbNext" data-i18n-aria="aNextPhoto">›</button></div>
+  <div class="lb-cap" id="lbCap"></div>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="data.js?v=e8ebab1bdf0848f1"></script>
+<script>
+// ---------- language ----------
+// Localize display text while preserving source quotations, names and identifiers.
+const STR = {
+  en: {
+    language: "Language", network: "Inspection network", legalForm: "Legal form", register: "Commercial register",
+    managers: "Management / owners", employees: "Employees", inspectionLanes: "Inspection lanes",
+    phone: "Phone", email: "Email", hours: "Opening hours", vehicles: "Vehicle types",
+    averageStaff: "Average employees · {year}", totalAssets: "Total assets (EUR) · {year}",
+    brandSub: "Independent inspection stations · Regensburg + 30 km", searchPh: "Search firm, town or person",
+    allNets: "All networks", all: "All", sort: "Sort", sInterest: "Grade", sStaff: "Staff", sSites: "Sites",
+    sCoverage: "Data coverage", sName: "Name", moreFilters: "More filters ▾", confOf: "Confidence of", atLeast: "at least",
+    any: "Any", cLow: "Low", cMedium: "Medium", cHigh: "High", clear: "Clear filters",
+    count: "{n} of {m} firms", footNote: "Every value has a source and a confidence level.", export: "Export CSV",
+    kFirms: "firms with an own station", kInt: "rated A or B (worth pursuing)", kStations: "own inspection stations",
+    kCover: "client fields filled ({a} of {b})",
+    hintT: "Pick a firm to see its evidence", hintP: "The map then shows the area within a 15-minute drive and what is inside it.",
+    hintGo: "Start with the top-rated firm →",
+    mapAll: "{n} firms · {s} own stations", mapAllSub: "Regensburg postal codes 93047–93059 and the surrounding 30 km · partner stations of GTÜ, KÜS, TÜV NORD and FSP",
+    mapZone: "15-minute drive around {x}", mapZoneSub: "Inside: {t} TÜV sites, {c} possible clients · drive time without traffic",
+    mapNoZone: "No drive-time area is available for this location.", areaOrigin: "Starting station",
+    noResults: "No firm matches", noResultsP: "Try another network or clear the filters.",
+    staff: "Staff", revenue: "Revenue est.", lanes: "Lanes", sites: "Sites", noNet: "no network",
+    fConflict: "Network conflict", fBuyer: "Competing buyer", fUnconfirmed: "Station type not confirmed",
+    fieldsFilled: "{n} of {m} client fields filled",
+    aFirms: "Firms", aMap: "Map of the target stations and the 15-minute drive zone", aPanel: "Firm details",
+    aViewer: "Photo viewer", aClosePhoto: "Close photo", aPrevPhoto: "Previous photo", aNextPhoto: "Next photo",
+    aPrevFirm: "Previous firm", aNextFirm: "Next firm", aClose: "Close details", aPhotos: "Show {n} photos",
+    perEmp: "200 k€ per employee", coverage: "Data coverage", clientFields: "client fields",
+    conflictT: "Network conflict", buyerT: "Competing buyer", buyerP: "The firm offers to take over inspection stations itself.",
+    theirPage: "Their page", 
+    tOverview: "Overview", tEvidence: "Evidence", tArea: "15-min area",
+    hFirm: "Firm", hSignals: "Indirect signals", hOther: "Other sites", hPeople: "People named on open pages", hSocial: "Social media",
+    thAddress: "Address", thType: "Type", thIn30: "In 30 km", thSource: "Source", yes: "Yes", no: "No",
+    typeB: "Inspection point in a workshop", typeD: "Office", typeOut: "KÜS site outside 30 km",
+    peopleNote: "Only people named next to a job title are counted, so the real headcount may be higher.",
+    socialNote: "Links from the firm's website; the profiles were not opened.",
+    nobodyT: "Nobody named on open pages", nobodyP: "The website has no team page and the Impressum names no manager.",
+    noData: "No data found", noDataShort: "No data", source: "Source", ownStation: "Own station", position: "Position",
+    lanesNote: "Lanes", googleOnly: "seen on Google imagery only, so it is left out of the client table.",
+    photoNote: "A blue frame marks a photograph used for the lane estimate.",
+    morePhotos: "Additional site photos ({n})", surroundings: "Surroundings ({n})", surroundingsLabel: "Surroundings",
+    visualBasis: "Visual estimate", operatorBasis: "Operator statement", noStation: "Office", unverifiedLaneSite: "Station unverified",
+    publicLanes: "Independent estimate in the client table: {n}", noStreet: "No outdoor Street View panorama was found at this station.",
+    noImages: "No images for this site.", lanesTag: "LANES",
+    kAerial: "Aerial", kStreet: "Street View", kPlaces: "Places photo", kWebsite: "Website",
+    capAerial: "Aerial image, Bayerische Vermessungsverwaltung (CC BY 4.0)", capStreet: "Street View{d}, {m} m from the site",
+    capPlaces: "Places photo, may be user-contributed", capWeb: "Firm website", capUsed: "Used for the lane count",
+    photoOf: "Photo {i} of {n}",
+    tSud: "TÜV SÜD sites in the area", tSudSrc: "Source: OpenStreetMap. The official TÜV SÜD site list was not available, so this list may be incomplete.",
+    thUnit: "Unit", thName: "Name", thDrive: "Drive time", thKm: "km",
+    tClients: "Possible TÜV SÜD clients in the area", tClientsSrc: "Workshops and car dealers from OpenStreetMap. No client list was provided, so these are possible clients, not CRM data.",
+    thClient: "Client", thKind: "Kind", rowHint: "Click a row to show it on the map.",
+    zoneMeta: "Drive time by road without traffic (openrouteservice), computed {d}.", noneInZone: "None within 15 minutes.",
+    zoneNoneT: "Not calculated for this firm", zoneNoneP: "The zone is calculated for {list}.",
+    unitSC: "Service-Center", unitSud: "TÜV SÜD", unitTuv: "TÜV station (operator not stated)",
+    min: "min", byRoad: "km by road, no traffic",
+    lyr: {"TÜV SÜD station": "TÜV SÜD stations", "TÜV station (operator not stated)": "Other TÜV stations", "workshop": "Workshops", "car dealer": "Car dealers", "competitor station": "Competitor stations"},
+    kind: {"TÜV SÜD station": "TÜV SÜD station", "TÜV station (operator not stated)": "TÜV station, operator not stated", "workshop": "Workshop", "car dealer": "Car dealer", "competitor station": "Competitor station"},
+    grade: {A: "A · Priority", B: "B · Worth checking", C: "C · Unclear", D: "D · Not a target"},
+    gradeTip: {A: "Priority target: at least 5 staff (≥ 1 M€ revenue by the client formula, 200 k€ per employee) and the network is confirmed.",
+      B: "Worth checking: at least 5 staff but with an open question (for example a network conflict), or the staff count is unknown but at least 2 size signals point to a larger firm.",
+      C: "Unclear: staff count unknown and fewer than 2 size signals. Needs a call or a register check before it can be rated.",
+      D: "Not a target: the firm buys inspection stations itself (competing buyer) or has fewer than 5 staff."},
+    scaleNote: "The A–D scale is ours: the client gave only the threshold of ≥ 1 M€ revenue.",
+    gradeWhy: "Why grade {g}",
+    reason: {staff5: "at least 5 staff named on the firm's website (≥ 1 M€ by the client formula)", netOk: "network confirmed by the official partner list",
+      conflict: "open question: the official list and the firm's website name different networks", staffUnknown: "staff count unknown (only a lower bound from the people named)",
+      sites3: "size signal: 3 or more inspection sites", directors: "size signal: several managing directors", hiring: "size signal: the firm is hiring (jobs page)",
+      lanes2: "size signal: 2 or more lanes at a station", buyer: "the firm buys inspection stations itself", staffBelow5: "fewer than 5 staff"},
+    confTip: {high: "High: taken directly from an official list or the firm's own Impressum or website.",
+      medium: "Medium: from an indirect source or a rule that can be wrong (for example the firm's website instead of the network list, a range read from a team page, lanes counted on photos).",
+      low: "Low: a lower bound or an estimate from partial evidence (for example only the people named on the website); the real value may be higher.",
+      no_data: "No data: nothing found in open sources. This does not mean “no”."},
+    tip: {staff: "Number of employees. A range only if the website has a full team list; “≥ n” is a lower bound from the people named next to a job title.",
+      revenue: "Client formula: 200 k€ revenue per employee. ≥ 1 M€ (5 staff) is the client's threshold of interest.",
+      lanes: "Inspection lanes (Gassen) at the main station, counted on photos. Lanes seen only on Google imagery are not passed to the client table.",
+      sites: "Locations linked to the firm: own stations, inspection points in workshops and offices.",
+      ring: "How many of the 10 fields from the client's table are filled for this firm.",
+      kFirms: "Independent firms with at least one own inspection station within 30 km of Regensburg.",
+      kInt: "Firms rated A or B on our A–D scale.", kStations: "Own inspection stations of these firms (type A). Inspection points inside workshops are not counted.",
+      kCover: "Share of the 10 client-table fields that are filled across all firms. Lanes seen only on Google imagery do not count.",
+      conflict: "The network's official list and the firm's own website name different networks. See the details in the firm card.",
+      buyer: "The firm offers to buy inspection stations itself, so it competes with TÜV SÜD for acquisitions.",
+      unconfirmed: "One of the stations is listed by the network, but the photos do not clearly show an own inspection hall.",
+      net: "Überwachungsorganisation: the inspection organisation the firm works for (GTÜ, KÜS, TÜV NORD, FSP), from its official partner list where possible.",
+      legal: "Legal form from the Impressum.", register: "Commercial register number from the Impressum; the register itself was not queried.",
+      managers: "Managing directors or owner named in the Impressum.", siteCount: "Distinct linked addresses, including offices. Unresolved listings and brand-only pages are excluded.",
+      PTI: "PTI = periodic technical inspection (Hauptuntersuchung, HU/AU). “Yes” only if the firm's website says so.",
+      SGA: "SGA = damage and valuation reports (Schadens-/Wertgutachten). “Yes” only if the firm's website says so.",
+      GGA: "GGA = court reports (Gerichtsgutachten, Beweissicherung). “Yes” only if the firm's website says so.",
+      signals: "Facts that hint at the firm's size when the staff count is not known.",
+      type: "Inspection point in a workshop: the firm inspects at a partner's garage. Office: seat or office without an own lane.",
+      in30: "Whether the location is within 30 km of Regensburg centre.",
+      unit: "Service-Center: a TÜV SÜD service centre by name. TÜV station (operator not stated): OpenStreetMap does not say which TÜV runs it.",
+      clients: "Workshops and car dealers are typical TÜV SÜD clients; no client list was provided.",
+      drive: "Drive time by road without traffic (openrouteservice).",
+      confFilter: "Show only firms where the chosen field has at least this confidence level.",
+      area: "Area within a 15-minute drive around the station: TÜV SÜD sites and possible clients, as in the client's slide 3.",
+      evidence: "Photos and quotes behind the station values.",
+      lanesTag: "This photo was used to count the lanes."},
+    conf: {high: "high", medium: "medium", low: "low", no_data: "no data"},
+  },
+  de: {
+    language: "Sprache", network: "Überwachungsorganisation", legalForm: "Rechtsform", register: "Register",
+    managers: "Geschäftsführung / Inhaber", employees: "Mitarbeiter", inspectionLanes: "Gassen",
+    phone: "Telefon", email: "E-Mail", hours: "Öffnungszeiten", vehicles: "Fahrzeugarten",
+    averageStaff: "Ø Mitarbeiter · {year}", totalAssets: "Bilanzsumme EUR · {year}",
+    brandSub: "Unabhängige Prüfstellen · Regensburg + 30 km", searchPh: "Firma, Ort oder Person suchen",
+    allNets: "Alle Netze", all: "Alle", sort: "Sortieren", sInterest: "Bewertung", sStaff: "Mitarbeiter", sSites: "Standorte",
+    sCoverage: "Datenabdeckung", sName: "Name", moreFilters: "Weitere Filter ▾", confOf: "Sicherheit von", atLeast: "mindestens",
+    any: "Beliebig", cLow: "Niedrig", cMedium: "Mittel", cHigh: "Hoch", clear: "Filter zurücksetzen",
+    count: "{n} von {m} Firmen", footNote: "Jeder Wert hat eine Quelle und eine Sicherheitsstufe.", export: "CSV exportieren",
+    kFirms: "Firmen mit eigener Prüfstelle", kInt: "mit Bewertung A oder B", kStations: "eigene Prüfstellen",
+    kCover: "Kundenfelder befüllt ({a} von {b})",
+    hintT: "Firma wählen, um die Belege zu sehen", hintP: "Die Karte zeigt dann das Gebiet innerhalb von 15 Fahrminuten und was darin liegt.",
+    hintGo: "Mit der bestbewerteten Firma beginnen →",
+    mapAll: "{n} Firmen · {s} eigene Prüfstellen", mapAllSub: "Regensburg PLZ 93047–93059 und 30 km Umkreis · Partnerstationen von GTÜ, KÜS, TÜV NORD und FSP",
+    mapZone: "15 Fahrminuten um {x}", mapZoneSub: "Im Umkreis: {t} TÜV-Standorte, {c} mögliche Kunden · Fahrzeit ohne Verkehr",
+    mapNoZone: "Für diesen Standort liegt kein Fahrzeitgebiet vor.", areaOrigin: "Ausgangsprüfstelle",
+    noResults: "Keine passende Firma", noResultsP: "Anderes Netz wählen oder Filter zurücksetzen.",
+    staff: "Mitarbeiter", revenue: "Umsatz (Schätzung)", lanes: "Gassen", sites: "Standorte", noNet: "kein Netz",
+    fConflict: "Netzkonflikt", fBuyer: "Konkurrierender Käufer", fUnconfirmed: "Stationstyp nicht bestätigt",
+    fieldsFilled: "{n} von {m} Kundenfeldern befüllt",
+    aFirms: "Firmen", aMap: "Karte der Ziel-Prüfstellen und des 15-Minuten-Umkreises", aPanel: "Firmendetails",
+    aViewer: "Fotoansicht", aClosePhoto: "Foto schließen", aPrevPhoto: "Vorheriges Foto", aNextPhoto: "Nächstes Foto",
+    aPrevFirm: "Vorherige Firma", aNextFirm: "Nächste Firma", aClose: "Details schließen", aPhotos: "{n} Fotos zeigen",
+    perEmp: "200 T€ je Mitarbeiter", coverage: "Datenabdeckung", clientFields: "Kundenfelder",
+    conflictT: "Netzkonflikt", buyerT: "Konkurrierender Käufer", buyerP: "Die Firma bietet selbst an, Prüfstellen zu übernehmen.",
+    theirPage: "Ihre Seite", 
+    tOverview: "Übersicht", tEvidence: "Belege", tArea: "15-Min-Umkreis",
+    hFirm: "Firma", hSignals: "Indirekte Signale", hOther: "Weitere Standorte", hPeople: "Auf offenen Seiten genannte Personen", hSocial: "Social Media",
+    thAddress: "Adresse", thType: "Typ", thIn30: "Im 30-km-Radius", thSource: "Quelle", yes: "Ja", no: "Nein",
+    typeB: "Prüfstützpunkt in einer Werkstatt", typeD: "Büro", typeOut: "KÜS-Standort außerhalb 30 km",
+    peopleNote: "Gezählt werden nur Personen, die neben einer Funktion genannt sind; die tatsächliche Zahl kann höher sein.",
+    socialNote: "Links von der Website der Firma; die Profile wurden nicht geöffnet.",
+    nobodyT: "Auf offenen Seiten niemand genannt", nobodyP: "Die Website hat keine Teamseite und das Impressum nennt keine Geschäftsführung.",
+    noData: "Keine Daten gefunden", noDataShort: "Keine Daten", source: "Quelle", ownStation: "Eigene Prüfstelle", position: "Position",
+    lanesNote: "Gassen", googleOnly: "nur auf Google-Bildern zu sehen, daher nicht in der Kundentabelle.",
+    photoNote: "Blau umrandete Fotos belegen die Schätzung der Prüfgassen.",
+    morePhotos: "Weitere Standortfotos ({n})", surroundings: "Umgebung ({n})", surroundingsLabel: "Umgebung",
+    visualBasis: "Schätzung anhand von Fotos", operatorBasis: "Betreiberangabe", noStation: "Büro", unverifiedLaneSite: "Prüfstelle unbestätigt",
+    publicLanes: "Unabhängige Schätzung in der Kundentabelle: {n}", noStreet: "Für diese Prüfstelle wurde kein Street-View-Außenpanorama gefunden.",
+    noImages: "Keine Bilder für diesen Standort.", lanesTag: "GASSEN",
+    kAerial: "Luftbild", kStreet: "Street View", kPlaces: "Places-Foto", kWebsite: "Website",
+    capAerial: "Luftbild, Bayerische Vermessungsverwaltung (CC BY 4.0)", capStreet: "Street View{d}, {m} m vom Standort",
+    capPlaces: "Places-Foto, ggf. von Nutzern", capWeb: "Website der Firma", capUsed: "Für die Zählung der Gassen genutzt",
+    photoOf: "Foto {i} von {n}",
+    tSud: "TÜV SÜD Standorte im Umkreis", tSudSrc: "Quelle: OpenStreetMap. Die offizielle Standortliste von TÜV SÜD war nicht verfügbar, die Liste kann unvollständig sein.",
+    thUnit: "Einheit", thName: "Name", thDrive: "Fahrtstrecke", thKm: "km",
+    tClients: "Mögliche TÜV SÜD Kunden im Umkreis", tClientsSrc: "Werkstätten und Autohäuser aus OpenStreetMap. Es lag keine Kundenliste vor, daher sind dies mögliche Kunden, keine CRM-Daten.",
+    thClient: "Kunde", thKind: "Art", rowHint: "Zeile anklicken, um sie auf der Karte zu zeigen.",
+    zoneMeta: "Fahrzeit auf der Straße ohne Verkehr (openrouteservice), berechnet am {d}.", noneInZone: "Keine innerhalb von 15 Minuten.",
+    zoneNoneT: "Für diese Firma nicht berechnet", zoneNoneP: "Der Umkreis ist berechnet für {list}.",
+    unitSC: "Service-Center", unitSud: "TÜV SÜD", unitTuv: "TÜV-Station (Betreiber nicht angegeben)",
+    min: "Min.", byRoad: "km auf der Straße, ohne Verkehr",
+    lyr: {"TÜV SÜD station": "TÜV SÜD Standorte", "TÜV station (operator not stated)": "Andere TÜV-Stationen", "workshop": "Werkstätten", "car dealer": "Autohäuser", "competitor station": "Wettbewerber"},
+    kind: {"TÜV SÜD station": "TÜV SÜD Standort", "TÜV station (operator not stated)": "TÜV-Station, Betreiber nicht angegeben", "workshop": "Werkstatt", "car dealer": "Autohaus", "competitor station": "Wettbewerber"},
+    grade: {A: "A · Priorität", B: "B · Prüfen", C: "C · Unklar", D: "D · Kein Ziel"},
+    gradeTip: {A: "Priorität: mindestens 5 Mitarbeiter (≥ 1 Mio. € Umsatz nach Kundenformel, 200 T€ je Mitarbeiter) und das Netz ist bestätigt.",
+      B: "Prüfen: mindestens 5 Mitarbeiter, aber mit offener Frage (z. B. Netzkonflikt), oder Mitarbeiterzahl unbekannt, aber mindestens 2 Größensignale deuten auf eine größere Firma.",
+      C: "Unklar: Mitarbeiterzahl unbekannt und weniger als 2 Größensignale. Vor einer Bewertung ist ein Anruf oder eine Registerabfrage nötig.",
+      D: "Kein Ziel: Die Firma kauft selbst Prüfstellen (konkurrierender Käufer) oder hat weniger als 5 Mitarbeiter."},
+    scaleNote: "Die Skala A–D ist unsere eigene: Der Kunde hat nur die Schwelle von ≥ 1 Mio. € Umsatz vorgegeben.",
+    gradeWhy: "Warum Bewertung {g}",
+    reason: {staff5: "mindestens 5 Mitarbeiter auf der Website genannt (≥ 1 Mio. € nach Kundenformel)", netOk: "Netz durch die offizielle Partnerliste bestätigt",
+      conflict: "offene Frage: Offizielle Liste und Website der Firma nennen unterschiedliche Netze", staffUnknown: "Mitarbeiterzahl unbekannt (nur Untergrenze aus genannten Personen)",
+      sites3: "Größensignal: 3 oder mehr Prüforte", directors: "Größensignal: mehrere Geschäftsführer", hiring: "Größensignal: Die Firma sucht Personal (Karriereseite)",
+      lanes2: "Größensignal: 2 oder mehr Gassen an einer Prüfstelle", buyer: "Die Firma kauft selbst Prüfstellen", staffBelow5: "weniger als 5 Mitarbeiter"},
+    confTip: {high: "Hoch: direkt aus einer offiziellen Liste oder aus Impressum bzw. Website der Firma.",
+      medium: "Mittel: aus einer indirekten Quelle oder einer Regel, die irren kann (z. B. Website der Firma statt Netzliste, Spanne aus einer Teamseite, Gassen auf Fotos gezählt).",
+      low: "Niedrig: Untergrenze oder Schätzung aus unvollständigen Belegen (z. B. nur die auf der Website genannten Personen); der wahre Wert kann höher sein.",
+      no_data: "Keine Daten: In offenen Quellen nichts gefunden. Das bedeutet nicht „nein“."},
+    tip: {staff: "Anzahl Mitarbeiter. Eine Spanne nur, wenn die Website eine vollständige Teamliste hat; „≥ n“ ist eine Untergrenze aus den neben einer Funktion genannten Personen.",
+      revenue: "Kundenformel: 200 T€ Umsatz je Mitarbeiter. ≥ 1 Mio. € (5 Mitarbeiter) ist die Interessensschwelle des Kunden.",
+      lanes: "Prüfgassen an der Hauptprüfstelle, auf Fotos gezählt. Nur auf Google-Bildern gesehene Gassen gehen nicht in die Kundentabelle.",
+      sites: "Mit der Firma verknüpfte Orte: eigene Prüfstellen, Prüfstützpunkte in Werkstätten und Büros.",
+      ring: "Wie viele der 10 Felder aus der Kundentabelle für diese Firma befüllt sind.",
+      kFirms: "Unabhängige Firmen mit mindestens einer eigenen Prüfstelle im 30-km-Umkreis von Regensburg.",
+      kInt: "Firmen mit Bewertung A oder B auf unserer Skala A–D.", kStations: "Eigene Prüfstellen dieser Firmen (Typ A). Prüfstützpunkte in Werkstätten zählen nicht.",
+      kCover: "Anteil der befüllten Felder der Kundentabelle über alle Firmen. Nur auf Google-Bildern gesehene Gassen zählen nicht.",
+      conflict: "Offizielle Liste des Netzes und Website der Firma nennen unterschiedliche Netze. Details in der Firmenkarte.",
+      buyer: "Die Firma bietet selbst an, Prüfstellen zu kaufen, und konkurriert so mit TÜV SÜD um Übernahmen.",
+      unconfirmed: "Eine Prüfstelle steht in der Liste des Netzes, aber die Fotos zeigen keine eigene Prüfhalle.",
+      net: "Überwachungsorganisation, für die die Firma prüft (GTÜ, KÜS, TÜV NORD, FSP), möglichst aus der offiziellen Partnerliste.",
+      legal: "Rechtsform aus dem Impressum.", register: "Handelsregisternummer aus dem Impressum; das Register selbst wurde nicht abgefragt.",
+      managers: "Im Impressum genannte Geschäftsführer oder Inhaber.", siteCount: "Zugeordnete Adressen einschließlich Büros. Offene Zuordnungen und reine Markenseiten sind ausgenommen.",
+      PTI: "PTI = Hauptuntersuchung (HU/AU). „Ja“ nur, wenn die Website der Firma es nennt.",
+      SGA: "SGA = Schadens- und Wertgutachten. „Ja“ nur, wenn die Website der Firma es nennt.",
+      GGA: "GGA = Gerichtsgutachten, Beweissicherung. „Ja“ nur, wenn die Website der Firma es nennt.",
+      signals: "Fakten, die auf die Größe der Firma hindeuten, wenn die Mitarbeiterzahl unbekannt ist.",
+      type: "Prüfstützpunkt in einer Werkstatt: Die Firma prüft in der Werkstatt eines Partners. Büro: Sitz oder Büro ohne eigene Gasse.",
+      in30: "Ob der Ort im 30-km-Umkreis um das Zentrum von Regensburg liegt.",
+      unit: "Service-Center: dem Namen nach ein TÜV SÜD Service-Center. TÜV-Station (Betreiber nicht angegeben): OpenStreetMap nennt nicht, welcher TÜV sie betreibt.",
+      clients: "Werkstätten und Autohäuser sind typische TÜV SÜD Kunden; eine Kundenliste lag nicht vor.",
+      drive: "Fahrzeit auf der Straße ohne Verkehr (openrouteservice).",
+      confFilter: "Nur Firmen zeigen, bei denen das gewählte Feld mindestens diese Sicherheit hat.",
+      area: "Gebiet innerhalb von 15 Fahrminuten um die Prüfstelle: TÜV SÜD Standorte und mögliche Kunden, wie auf Folie 3 des Kunden.",
+      evidence: "Fotos und Zitate hinter den Werten der Prüfstelle.",
+      lanesTag: "Dieses Foto wurde für die Zählung der Gassen genutzt."},
+    conf: {high: "hoch", medium: "mittel", low: "niedrig", no_data: "keine Daten"},
+  },
+};
+let lang = (new URLSearchParams(location.search).get("lang") || localStorage.getItem("radarLang") || "en").toLowerCase();
+if (!STR[lang]) lang = "en";
+const T = (k, vars) => String(STR[lang][k] ?? STR.en[k] ?? k).replace(/\{(\w+)\}/g, (_, v) => vars && v in vars ? vars[v] : "");
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = T(el.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = T(el.dataset.i18nPh));
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => el.setAttribute("aria-label", T(el.dataset.i18nAria)));
+  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === lang));
+  document.querySelectorAll("[data-tipk]").forEach(el => el.dataset.tip = STR[lang].tip[el.dataset.tipk]);
+}
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const isUrl = u => /^https?:\/\//.test(u || "");
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; } };
+const link = (url, text) => isUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text || host(url))}</a>` : (url ? `<span class="muted">${esc(url)}</span>` : "");
+const links = s => (s || "").split(" ").filter(Boolean).map((u, i, a) => link(u, a.length > 1 ? `${host(u)} (${i + 1})` : undefined)).join(" · ");
+const withLinks = t => String(t).split(/(https?:\/\/[^\s,)"]+)/).map((x, i) => i % 2 ? link(x) : esc(x)).join("");
+const has = f => f && f.value !== null && f.value !== undefined && f.value !== "";
+const val = f => has(f) ? esc(String(f.value).replace(/-/g, "–")) : "—";
+const slug = t => String(t).toLowerCase().replace(/[^a-z_]+/g, "-");
+const tipA = t => t ? ` data-tip="${esc(t)}"` : "";
+const TIP = k => STR[lang].tip[k] || STR.en.tip[k];
+const tl = (text, k, tag = "span") => `<${tag} class="has-tip"${tipA(TIP(k))}>${esc(text)}</${tag}>`;
+const confTag = c => `<span class="conf c-${slug(c)}"${tipA(STR[lang].confTip[c])}>${esc(STR[lang].conf[c] || c)}</span>`;
+const conf = f => confTag(has(f) ? f.confidence : "no_data");
+const m1 = n => (n / 1e6).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const icon = (d, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  alert: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  firm: '<path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/>', star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  lanes: '<path d="M4 20V8l8-4 8 4v12"/><path d="M9 20v-7h6v7"/>',
+  check: '<path d="m5 12 5 5L20 7"/>', photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/>',
+};
+const gradeTip = g => STR[lang].gradeTip[g] + " " + T("scaleNote");
+const gradePill = g => `<span class="pill g-${g}"${tipA(gradeTip(g))}><i></i>${esc(STR[lang].grade[g])}</span>`;
+const NETCOL = {"GTÜ": "var(--blue)", "KÜS": "var(--mint-2)", "TÜV NORD": "var(--navy)", "FSP": "var(--orange)"};
+const ring = (p, size, stroke) => { const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle class="bgc" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/><circle class="fgc" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" stroke-dasharray="${c * p} ${c}"/></svg>`; };
+
+// ---------- data ----------
+const {firms, nearby} = window.DATA;
+const stations = f => f.sites.filter(s => s.type === "A");
+const main = f => stations(f)[0];
+const zoneOf = f => nearby.find(z => z.firm_id === f.firm_id && z.site_id === selectedSite) || nearby.find(z => z.firm_id === f.firm_id);
+const ORDER = {A: 0, B: 1, C: 2, D: 3};
+const G = f => f.grade.value;
+const staffNum = f => has(f.employees) ? parseInt(String(f.employees.value).replace(/^\D+/, "")) || 0 : -1;
+const LEVEL = {high: 3, medium: 2, low: 1};
+const FIELDS = {employees: f => f.employees, inspectionLanes: f => main(f).lanes, network: f => f.network,
+  PTI: f => f.services.PTI, SGA: f => f.services.SGA, GGA: f => f.services.GGA, legalForm: f => f.legal_form, register: f => f.register};
+// the ten client-table fields; lanes seen on Google imagery only do not count (same rule as the client table)
+const CLIENT = [f => f.network, f => f.name, f => f.legal_form, f => f.site_count, f => main(f).address, f => f.services.PTI,
+  f => f.services.SGA, f => f.services.GGA, f => f.employees, f => (main(f).lanes.google_only ? main(f).lanes.public_estimate : main(f).lanes)];
+const filled = f => CLIENT.filter(g => has(g(f))).length;
+const revenue = f => f.revenue_estimate_eur ? `${m1(f.revenue_estimate_eur[0])}–${m1(f.revenue_estimate_eur[1])} M€`
+  : f.revenue_lower_bound_eur ? `≥ ${m1(f.revenue_lower_bound_eur)} M€` : "—";
+const town = f => (main(f).address.value || "").replace(/^.*\d{5}\s*/, "");
+const images = f => f.sites.flatMap(s => s.images || []);
+const heroImg = site => { const all = (site.images || []).filter(i => i.section !== "context"); return all.find(i => i.kind !== "aerial") || all[0]; };
+const unconfirmed = f => stations(f).some(s => s.note && /not confirmed/.test(s.note));
+const allStations = firms.reduce((n, f) => n + stations(f).length, 0);
+const inside = z => z ? z.objects.filter(o => o.within_15_min).sort((a, b) => a.drive_seconds - b.drive_seconds) : [];
+const SUD = ["TÜV SÜD station", "TÜV station (operator not stated)"], CLIENTS = ["workshop", "car dealer"];
+const totalFilled = firms.reduce((n, f) => n + filled(f), 0), totalFields = firms.length * CLIENT.length;
+const cover = totalFilled / totalFields;
+
+function drawKpis() {
+  $("kpis").innerHTML = [
+    ["k-blue", icon(I.firm), firms.length, T("kFirms"), "kFirms"],
+    ["k-mint", icon(I.star), firms.filter(f => "AB".includes(G(f))).length, T("kInt"), "kInt"],
+    ["k-orange", icon(I.lanes), allStations, T("kStations"), "kStations"],
+    ["", ring(cover, 38, 5), Math.round(cover * 100) + "%", T("kCover", {a: totalFilled, b: totalFields}), "kCover"],
+  ].map(([c, ic, v, t, k]) => `<div class="kpi ${c}"${tipA(TIP(k))}>${c ? `<div class="ico">${ic}</div>` : ic}<div class="tx"><b>${v}</b><span>${esc(t)}</span></div></div>`).join("");
+}
+
+// ---------- filters ----------
+let net = "", interest = "", selected = null, selectedSite = null, tab = "overview";
+const nets = [...new Set(firms.map(f => f.network.value).filter(Boolean))].sort();
+function drawChips() {
+  $("netChips").innerHTML = [["", T("allNets")], ...nets.map(n => [n, n])].map(([v, t]) =>
+    `<button class="chip" type="button" data-net="${esc(v)}" aria-pressed="${net === v}">${v ? `<span class="sw" style="background:${NETCOL[v] || "var(--slate)"}"></span>` : ""}${esc(t)} <span class="muted" style="font-weight:500">${firms.filter(f => !v || f.network.value === v).length}</span></button>`).join("");
+  $("intSeg").innerHTML = [["", T("all")], ...Object.keys(ORDER).filter(k => firms.some(f => G(f) === k)).map(k => [k, k])].map(([v, t]) =>
+    `<button type="button" data-int="${esc(v)}" aria-pressed="${interest === v}"${v ? tipA(STR[lang].grade[v] + ": " + gradeTip(v)) : ""}>${esc(t)}</button>`).join("");
+}
+for (const key of Object.keys(FIELDS)) {
+  const option = new Option(key, key);
+  option.dataset.i18n = key;
+  $("fField").add(option);
+}
+$("netChips").addEventListener("click", e => { const b = e.target.closest("[data-net]"); if (b) { net = b.dataset.net; drawChips(); drawList(); } });
+$("intSeg").addEventListener("click", e => { const b = e.target.closest("[data-int]"); if (b) { interest = b.dataset.int; drawChips(); drawList(); } });
+["q", "fField", "fConf", "sort"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", drawList));
+const isFiltered = () => $("q").value || net || interest || $("fConf").value !== "0";
+const reset = () => { $("q").value = ""; net = ""; interest = ""; $("fConf").value = "0"; drawChips(); drawList(); };
+$("reset").addEventListener("click", reset);
+
+function searchable(f) { return [f.name.value, f.network.value, ...f.sites.map(s => s.address.value), ...(f.people || []).map(p => p.name)].join(" ").toLowerCase(); }
+function visible() {
+  const q = $("q").value.trim().toLowerCase(), lvl = +$("fConf").value, field = FIELDS[$("fField").value];
+  const list = firms.filter(f => (!q || searchable(f).includes(q)) && (!net || f.network.value === net) && (!interest || G(f) === interest)
+    && (lvl === 0 || ((v => has(v) && !v.google_only ? LEVEL[v.confidence] || 0 : 0)(field(f))) >= lvl));
+  const key = {interest: f => ORDER[G(f)] * 1000 + firms.indexOf(f), staff: f => -staffNum(f), sites: f => -(f.site_count.value || 0),
+    coverage: f => -filled(f), name: f => f.name.value.toLowerCase()}[$("sort").value];
+  return list.sort((a, b) => key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0);
+}
+
+// ---------- list ----------
+function card(f) {
+  const n = filled(f), flags = (f.conflict ? `<span class="pill p-flag"${tipA(TIP("conflict"))}>${icon(I.alert)}${esc(T("fConflict"))}</span>` : "")
+    + (f.competitor_buyer ? `<span class="pill p-flag"${tipA(TIP("buyer"))}>${icon(I.alert)}${esc(T("fBuyer"))}</span>` : "")
+    + (unconfirmed(f) ? `<span class="pill p-ins"${tipA(TIP("unconfirmed"))}>${esc(T("fUnconfirmed"))}</span>` : "");
+  return `<div role="listitem"><button class="card" type="button" data-id="${esc(f.firm_id)}" aria-current="${f.firm_id === selected}" style="--net:${NETCOL[f.network.value] || "var(--grey)"}">
+    <div class="top"><div style="min-width:0"><h3>${esc(f.name.value)}</h3><div class="where">${esc(town(f))} · <b style="color:var(--fg)">${esc(f.network.value || T("noNet"))}</b></div></div>
+      <span class="mini"${tipA(T("fieldsFilled", {n, m: CLIENT.length}) + ". " + TIP("ring"))}>${ring(n / CLIENT.length, 30, 4)}<span>${n}</span></span></div>
+    <div class="nums"><div${tipA(TIP("staff"))}><small>${esc(T("staff"))}</small><b>${val(f.employees)}</b></div><div${tipA(TIP("revenue"))}><small>${esc(T("revenue"))}</small><b>${revenue(f)}</b></div>
+      <div${tipA(TIP("lanes"))}><small>${esc(T("lanes"))}</small><b>${val(main(f).lanes)}</b></div><div${tipA(TIP("sites"))}><small>${esc(T("sites"))}</small><b>${val(f.site_count)}</b></div></div>
+    <div class="foot">${gradePill(G(f))}${flags}</div></button></div>`;
+}
+function drawList() {
+  const list = visible();
+  $("count").textContent = T("count", {n: list.length, m: firms.length});
+  $("reset").hidden = !isFiltered();
+  $("list").innerHTML = list.length ? list.map(card).join("")
+    : `<div class="empty"><b>${esc(T("noResults"))}</b>${esc(T("noResultsP"))}<br><br><button class="btn" type="button" data-reset>${esc(T("clear"))}</button></div>`;
+  Object.entries(pins).forEach(([id, ms]) => ms.forEach(m => m.setOpacity(list.some(f => f.firm_id === id) || id === selected ? 1 : .3)));
+}
+$("list").addEventListener("click", e => {
+  if (e.target.closest("[data-reset]")) return reset();
+  const c = e.target.closest(".card"); if (c) openFirm(c.dataset.id);
+});
+$("list").addEventListener("keydown", e => {
+  if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+  const cards = [...$("list").querySelectorAll(".card")], i = cards.indexOf(document.activeElement);
+  if (i < 0) return; e.preventDefault();
+  cards[Math.max(0, Math.min(cards.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus();
+});
+
+// ---------- map ----------
+const css = getComputedStyle(document.documentElement), cv = n => css.getPropertyValue(n).trim();
+const KINDS = {"TÜV SÜD station": [cv("--blue"), true], "TÜV station (operator not stated)": [cv("--sky"), true],
+  "workshop": [cv("--mint-2"), true], "car dealer": [cv("--slate"), true], "competitor station": [cv("--red"), false]};
+const map = L.map("map", {zoomControl: false, zoomSnap: .25});
+L.control.zoom({position: "topright"}).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · routing openrouteservice'}).addTo(map);
+const zoneLayer = L.layerGroup().addTo(map);
+const kindLayers = Object.fromEntries(Object.keys(KINDS).map(k => [k, L.layerGroup()]));
+const shown = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v[1]]));
+let objMarkers = [];
+const pinIcon = (f, on) => L.divIcon({className: "", iconSize: [30, 30], iconAnchor: [15, 30], tooltipAnchor: [0, -32],
+  html: `<div class="pinwrap">${on ? '<div class="pulse"></div>' : ""}<div class="pin ${"AB".includes(G(f)) ? "int" : ""} ${on ? "on" : ""}"><svg viewBox="0 0 24 24" aria-hidden="true">${I.firm}</svg></div></div>`});
+const pins = {};
+for (const f of firms) for (const s of stations(f)) {
+  const m = L.marker([s.lat, s.lon], {icon: pinIcon(f, false), keyboard: false, riseOnHover: true})
+    .bindTooltip(esc(f.name.value), {className: "tt", direction: "top"}).on("click", () => openFirm(f.firm_id, false, s.site_id)).addTo(map);
+  (pins[f.firm_id] = pins[f.firm_id] || []).push(m);
+}
+const allBounds = L.latLngBounds(firms.flatMap(f => stations(f).map(s => [s.lat, s.lon])));
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wide = () => window.innerWidth > 860;
+const panelW = () => wide() && $("panel").classList.contains("open") ? $("panel").offsetWidth + 24 : 0;
+function fit(bounds) {
+  map.flyToBounds(bounds, {paddingTopLeft: [40, selected ? 90 : 190], paddingBottomRight: [panelW() + 40, 70], duration: reduce ? 0 : 0.9, animate: !reduce, maxZoom: 14});
+}
+function drawLayersChips(zone) {
+  $("layers").hidden = !zone;
+  if (!zone) return;
+  const ins = inside(zone);
+  $("layers").innerHTML = Object.entries(KINDS).map(([k, [col]]) => [k, col, ins.filter(o => o.kind === k).length])
+    .filter(x => x[2] || x[0] === "competitor station").map(([k, col, n]) =>
+      `<button class="chip" type="button" data-kind="${esc(k)}" aria-pressed="${shown[k]}"${tipA(k === "TÜV station (operator not stated)" ? TIP("unit") : CLIENTS.includes(k) ? TIP("clients") : "")}><span class="sw" style="background:${col}"></span>${esc(STR[lang].lyr[k])} <span class="muted" style="font-weight:500">${n}</span></button>`).join("");
+}
+$("layers").addEventListener("click", e => {
+  const b = e.target.closest("[data-kind]"); if (!b) return;
+  const k = b.dataset.kind; shown[k] = !shown[k];
+  shown[k] ? kindLayers[k].addTo(map) : map.removeLayer(kindLayers[k]);
+  b.setAttribute("aria-pressed", shown[k]);
+});
+const shortName = f => f.name.value.replace(/^(Sachverständigenbüro|Ingenieurbüro)\s+/, "").replace(/\s+–\s+.*$/, "");
+function mapTitle(f) {
+  if (!f) return `<b>${esc(T("mapAll", {n: firms.length, s: allStations}))}</b><span>${esc(T("mapAllSub"))}</span>`;
+  const zone = zoneOf(f);
+  if (!zone) return `<b>${esc(shortName(f))}</b><span>${esc(T("mapNoZone"))}</span>`;
+  const ins = inside(zone);
+  return `<b>${esc(T("mapZone", {x: shortName(f)}))}</b><span>${esc(T("mapZoneSub", {t: ins.filter(o => SUD.includes(o.kind)).length, c: ins.filter(o => CLIENTS.includes(o.kind)).length}))}</span>`;
+}
+function popup(o) {
+  return `<b>${esc(o.name || "—")}</b><br><span class="muted">${esc(STR[lang].kind[o.kind])}</span><br>${esc(o.address || "")}<br><b>${esc(o.drive_min ?? "–")} ${esc(T("min"))}</b> · ${esc(o.drive_km ?? "–")} ${esc(T("byRoad"))}<br>${link(o.source_url, "OpenStreetMap")}`;
+}
+function drawMap(f, keepView) {
+  Object.entries(pins).forEach(([id, ms]) => ms.forEach(m => { const on = !!f && id === f.firm_id;
+    m.setIcon(pinIcon(firms.find(x => x.firm_id === id), on)); m.setZIndexOffset(on ? 1000 : 0); }));
+  zoneLayer.clearLayers(); Object.values(kindLayers).forEach(l => { l.clearLayers(); map.removeLayer(l); }); objMarkers = [];
+  $("mapTitle").innerHTML = mapTitle(f);
+  const zone = f && zoneOf(f);
+  drawLayersChips(zone);
+  if (!f) { if (!keepView) fit(allBounds); return; }
+  if (!zone) { if (!keepView) fit(L.latLngBounds(stations(f).map(s => [s.lat, s.lon])).pad(.6)); return; }
+  const shape = L.geoJSON(zone.zone, {style: {color: cv("--blue"), weight: 2.5, fillColor: cv("--blue"), fillOpacity: .1}, interactive: false}).addTo(zoneLayer);
+  zone.objects.forEach((o, i) => {
+    const inZone = o.within_15_min;
+    objMarkers[i] = L.circleMarker([o.lat, o.lon], {radius: inZone ? 6 : 4, weight: 1.5, color: "#fff", fillColor: KINDS[o.kind][0], fillOpacity: inZone ? 1 : .45})
+      .bindPopup(popup(o)).addTo(kindLayers[o.kind]);
+  });
+  Object.keys(kindLayers).forEach(k => shown[k] && kindLayers[k].addTo(map));
+  if (!keepView) fit(shape.getBounds());
+}
+
+// ---------- detail panel ----------
+const WEEKDAYS_EN = {Mo: "Mon", Di: "Tue", Mi: "Wed", Do: "Thu", Fr: "Fri", Sa: "Sat", So: "Sun"};
+const VEHICLES_EN = {Pkw: "Passenger cars", Lkw: "Trucks", Motorrad: "Motorcycles", Anhänger: "Trailers",
+  Transporter: "Vans", Zweiräder: "Two-wheelers", Wohnmobile: "Motorhomes", Busse: "Buses",
+  "landwirtschaftliche Zugmaschinen": "Agricultural tractors"};
+const ROLES_EN = {Buchhaltung: "Accounting", Geschäftsführer: "Managing director", Inhaber: "Owner",
+  "Teamassistenz / Empfang": "Team assistant / reception", Verwaltung: "Administration", Vertretungsberechtigte: "Authorised representative",
+  Prüfingenieur: "Inspection engineer (Prüfingenieur)", Prüfingenieurin: "Inspection engineer (Prüfingenieurin)",
+  Prüfingenieuer: "Inspection engineer", "Kfz-Prüfingenieur": "Vehicle inspection engineer (Kfz-Prüfingenieur)",
+  "Kfz-Prüfingenieure": "Vehicle inspection engineer (Kfz-Prüfingenieur)", "Kfz-Prüfingenieurin": "Vehicle inspection engineer (Kfz-Prüfingenieurin)",
+  Sachverständiger: "Expert assessor (Sachverständiger)", "Kfz-Sachverständiger": "Vehicle assessor (Kfz-Sachverständiger)",
+  "Auszubildender Prüfingenieur": "Trainee inspection engineer (Prüfingenieur)",
+  "Kfz-Prüfingenieur in Fortbildung": "Vehicle inspection engineer in training (Kfz-Prüfingenieur)"};
+function englishHours(value) {
+  return value.replace(/weitere Termine nach Vereinbarung/gi, "other times by appointment")
+    .replace(/nach Vereinbarung/gi, "By appointment")
+    .replace(/Prüfstelle (\w+) vormittags geschlossen/g, "inspection station closed on $1 mornings")
+    .replace(/\bbis\b/g, "until").replace(/\b(Mo|Di|Mi|Do|Fr|Sa|So)\b/g, day => WEEKDAYS_EN[day]);
+}
+function siteFieldValue(key, value) {
+  if (lang === "en" && value) {
+    if (key === "hours") return englishHours(value);
+    if (key === "vehicles") return value.split(/,\s*/).map(type => VEHICLES_EN[type] || type).join(", ");
+  }
+  return value;
+}
+function fact(label, f, tk, value = f?.value) {
+  return `<div class="fact"><div class="ft"><span class="fl${tk ? " has-tip" : ""}"${tk ? tipA(TIP(tk)) : ""}>${esc(label)}</span>${conf(f)}</div>
+    <div class="fv ${has(f) ? "" : "none"}">${has(f) ? esc(value) : esc(T("noData"))}</div>
+    ${f && f.quote ? `<q>„${esc(f.quote)}“</q>` : ""}${f && f.method ? `<div class="m">${esc(f.method)}</div>` : ""}
+    ${f && f.source_url ? `<div class="src">${esc(T("source"))}: ${links(f.source_url)}</div>` : ""}</div>`;
+}
+const KINDNAME = i => T({aerial: "kAerial", street_view: "kStreet", google_places_photo: "kPlaces"}[i.kind] || "kWebsite");
+function caption(i, site) {
+  const c = i.kind === "aerial" ? esc(T("capAerial"))
+    : i.kind === "street_view" ? esc(T("capStreet", {d: i.pano_date ? ", " + i.pano_date : "", m: i.distance_m}))
+    : i.kind === "google_places_photo" ? esc(T("capPlaces")) : esc(T("capWeb")) + " · " + link(i.url);
+  return `<b>${esc(site.address.value)}</b><br>${i.section === "context" ? esc(T("surroundingsLabel")) + " · " : ""}${i.used ? esc(T("capUsed")) + " · " : ""}${c}`;
+}
+function svc(label, f) {
+  const yes = has(f) && f.value === "yes";
+  return `<div class="s ${yes ? "yes" : has(f) ? "" : "nd"}"${tipA(TIP(label.slice(0, 3)))}><small class="has-tip">${esc(label)}</small><b>${yes ? icon(I.check) + esc(T("yes")) : has(f) ? esc(f.value) : esc(T("noDataShort"))}</b></div>`;
+}
+function photoGallery(imgs, si, group) {
+  const buttons = imgs.flatMap((i, k) => {
+    if ((i.section || "featured") !== group) return [];
+    const label = i.section === "context" ? T("surroundingsLabel") + " · " + KINDNAME(i) : KINDNAME(i);
+    return [`<button type="button" class="${i.used ? "used" : ""}" data-img="${si}:${k}" aria-label="${esc(label)} ${k + 1} / ${imgs.length}"><img src="${esc(i.src)}" alt="" loading="lazy">${i.used ? `<span class="lane"${tipA(TIP("lanesTag"))}>${esc(T("lanesTag"))}</span>` : ""}<span class="kind">${esc(label)}</span></button>`];
+  });
+  if (!buttons.length) return "";
+  const grid = `<div class="gallery">${buttons.join("")}</div>`;
+  if (group === "featured") return grid;
+  return `<details><summary>${esc(T(group === "more" ? "morePhotos" : "surroundings", {n: buttons.length}))}</summary>${grid}</details>`;
+}
+function siteBlock(s, si) {
+  const imgs = s.images || [];
+  return `<article class="site"><div class="site-h"><b>${esc(s.address.value)}</b><span class="pill p-net">${esc(s.site_role?.value || s.type)}</span><span class="src">${links(s.site_role?.source_url || s.address.source_url)}</span></div>
+    <div class="site-b"><div class="facts">${["phone", "email", "hours", "vehicles"].filter(key => has(s[key])).map(key => fact(T(key), s[key], null, siteFieldValue(key, s[key].value))).join("")}</div></div>
+    <div class="site-b">${s.note ? `<div class="alert info"><div><b style="color:var(--fg)"></b>${esc(s.note)}</div></div>` : ""}
+      <div class="svc">${svc("PTI · HU", s.PTI)}${svc("SGA", s.SGA)}${svc("GGA", s.GGA)}
+      <div class="s ${has(s.lanes) ? "" : "nd"}"${tipA(TIP("lanes"))}><small class="has-tip">${esc(T("inspectionLanes"))}</small><b>${has(s.lanes) ? val(s.lanes) + " " + confTag(s.lanes.confidence) : esc(T(s.type === "D" ? "noStation" : s.type === "U" ? "unverifiedLaneSite" : "noDataShort"))}</b></div></div>
+      ${s.lanes.method ? `<p class="notes"><b>${esc(T(s.lanes.basis === "operator" ? "operatorBasis" : has(s.lanes) ? "visualBasis" : "lanesNote"))}</b> · ${esc(lang === "de" && s.lanes.method_de || s.lanes.method)} ${s.lanes.source_url ? links(s.lanes.source_url) : ""}${s.lanes.public_estimate ? " · " + esc(T("publicLanes", {n: s.lanes.public_estimate.value})) + " · " + links(s.lanes.public_estimate.source_url) : s.lanes.google_only ? " · " + esc(T("googleOnly")) : ""}</p>` : ""}
+      ${has(s.PTI) && s.PTI.quote ? `<p class="notes"><b>PTI:</b> „${esc(s.PTI.quote)}“ · ${links(s.PTI.source_url)}</p>` : ""}
+      ${imgs.length ? ["featured", "more", "context"].map(group => photoGallery(imgs, si, group)).join("") + (imgs.some(i => i.used) ? `<p class="notes">${esc(T("photoNote"))}</p>` : "") : `<p class="notes">${esc(T("noImages"))}</p>`}
+      ${s.street_view_checked_empty ? `<p class="notes">${esc(T("noStreet"))}</p>` : ""}
+    </div></article>`;
+}
+const initials = n => n.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).slice(-2).map(w => w[0]).join("") || "?";
+function unitOf(o) {
+  if (o.unit) return o.unit;
+  if (o.kind !== "TÜV SÜD station") return T("unitTuv");
+  return /service[- ]?center/i.test(o.name || "") ? T("unitSC") : T("unitSud");
+}
+function areaTable(title, src, head, rows, zone) {
+  return `<div class="sec"><h4>${esc(title)}</h4>${rows.length ? `<div class="tbl"><table><thead><tr>${head.map(([h, cls, tk]) => `<th class="${cls || ""}">${tk ? tl(h, tk) : esc(h)}</th>`).join("")}</tr></thead><tbody>
+    ${rows.map(([o, cells]) => `<tr class="go" tabindex="0" data-obj="${zone.objects.indexOf(o)}">${cells.map(([c, cls]) => `<td class="${cls || ""}">${c}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>` : `<div class="zone-empty">${esc(T("noneInZone"))}</div>`}<p>${esc(src)}</p></div>`;
+}
+function drawPanel(f) {
+  const zone = zoneOf(f), s = f.sites.find(site => site.site_id === zone?.site_id) || main(f), people = f.people || [], social = f.social_links || [];
+  const origins = f.sites.filter(site => nearby.some(z => z.firm_id === f.firm_id && z.site_id === site.site_id));
+  const originSelector = origins.length > 1 ? `<label>${esc(T("areaOrigin"))} <select class="sel" id="areaOrigin">${origins.map(o => `<option value="${esc(o.site_id)}" ${o.site_id === s.site_id ? "selected" : ""}>${esc(o.address.value)}</option>`).join("")}</select></label>` : "";
+  const ins = inside(zone);
+  const order = visible().length ? visible() : firms, pos = order.findIndex(x => x.firm_id === f.firm_id);
+  const hi = heroImg(s), nImg = images(f).length, others = f.sites.filter(x => x.type !== "A");
+  const sud = ins.filter(o => SUD.includes(o.kind)), cli = ins.filter(o => CLIENTS.includes(o.kind));
+  const tabs = [["overview", T("tOverview"), ""], ["evidence", T("tEvidence"), nImg], ["area", T("tArea"), zone ? sud.length + cli.length : "–"]];
+  const alerts = [
+    f.conflict && `<div class="alert warn">${icon(I.alert)}<div><b>${esc(T("conflictT"))}</b>${withLinks(f.conflict.replace(/^conflict: /, ""))}</div></div>`,
+    f.competitor_buyer && `<div class="alert warn">${icon(I.alert)}<div><b>${esc(T("buyerT"))}</b>${esc(T("buyerP"))} ${link(f.competitor_buyer, T("theirPage"))}</div></div>`,
+    `<div class="alert info grade-why"><span class="gl g-${G(f)}">${G(f)}</span><div><b style="color:var(--fg)">${esc(T("gradeWhy", {g: G(f)}))} · ${esc(STR[lang].grade[G(f)].replace(/^. · /, ""))}</b>
+      <ul>${f.grade.reasons.map(r => `<li>${esc(STR[lang].reason[r] || r)}</li>`).join("")}</ul><span class="muted">${esc(T("scaleNote"))}</span></div></div>`,
+  ].filter(Boolean).join("");
+  const typeName = o => o.type === "B" ? T("typeB") : o.type === "D" ? T("typeD") : /outside/.test(o.type) ? T("typeOut") : o.type;
+  const body = {
+    overview: `<div class="sec"><h4>${esc(T("hFirm"))}</h4><div class="facts">${fact(T("thName"), f.name)}${fact(T("network"), f.network, "net")}${fact(T("legalForm"), f.legal_form, "legal")}
+        ${fact(T("register"), f.register, "register")}${fact(T("managers"), f.managers, "managers")}${fact(T("sites"), f.site_count, "siteCount")}${fact(T("employees"), f.employees, "staff")}${fact(T("phone"), f.phone)}${fact(T("email"), f.email)}
+        ${has(f.filing_staff) ? fact(T("averageStaff", {year: f.filing_year.value}), f.filing_staff) : ""}
+        ${has(f.balance_sheet) ? fact(T("totalAssets", {year: f.filing_year.value}), f.balance_sheet) : ""}</div></div>
+      <div class="sec"><h4>${tl(T("hSignals"), "signals")}</h4><div class="tags">${f.indirect_signals.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div></div>
+      ${others.length ? `<div class="sec"><h4>${esc(T("hOther"))}</h4><div class="tbl"><table><thead><tr><th>${esc(T("thAddress"))}</th><th>${tl(T("thType"), "type")}</th><th>${tl(T("thIn30"), "in30")}</th><th>${esc(T("thSource"))}</th></tr></thead><tbody>
+        ${others.map(o => `<tr><td>${esc(o.address.value)}${o.note ? `<div class="notes">${esc(o.note)}</div>` : ""}</td><td>${esc(o.site_role?.value || typeName(o))}</td><td>${o.in_region ? esc(T("yes")) : esc(T("no"))}</td><td>${links(o.address.source_url)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
+      ${people.length ? `<div class="sec"><h4>${esc(T("hPeople"))} · ${people.length}</h4><div class="people">${people.map(p => `<div class="person"><div class="avatar ${esc(p.category)}">${esc(initials(p.name))}</div><div style="min-width:0">
+        <div class="pn">${esc(p.name)}</div><div class="pr">${esc(lang === "en" ? ROLES_EN[p.role] || p.role : p.role)}</div><div class="ps">${confTag(p.confidence)} ${(p.sources || [p.url]).slice(0, 3).map(u => link(u)).join(" · ")}</div></div></div>`).join("")}</div>
+        <p>${esc(T("peopleNote"))}</p></div>`
+      : `<div class="sec"><h4>${esc(T("hPeople"))}</h4><div class="zone-empty"><b>${esc(T("nobodyT"))}</b>${esc(T("nobodyP"))}</div></div>`}
+      ${social.length ? `<div class="sec"><h4>${esc(T("hSocial"))}</h4><div class="tags">${social.map(x => `<a class="tag" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(host(x.url))}</a>`).join("")}</div><p>${esc(T("socialNote"))}</p></div>` : ""}`,
+    evidence: f.sites.map(siteBlock).join(""),
+    area: zone ? originSelector + areaTable(T("tSud"), T("tSudSrc"), [[T("thUnit"), "", "unit"], [T("thName")], [T("thDrive"), "num", "drive"]],
+          sud.map(o => [o, [[esc(unitOf(o))], [`<b>${esc(o.name || "—")}</b><div class="notes">${esc(o.address || "")}</div>`], [`${esc(o.drive_min)} ${esc(T("min"))}`, "num"]]]), zone)
+        + areaTable(T("tClients"), T("tClientsSrc"), [[T("thClient"), "", "clients"], [T("thKind")], [T("thDrive"), "num", "drive"]],
+          cli.map(o => [o, [[`<b>${esc(o.name || "—")}</b><div class="notes">${esc(o.address || "")}</div>`], [`<span class="dot" style="background:${KINDS[o.kind][0]};margin-right:6px"></span>${esc(STR[lang].kind[o.kind])}`], [`${esc(o.drive_min)} ${esc(T("min"))}`, "num"]]]), zone)
+        + `<p class="notes">${esc(T("zoneMeta", {d: zone.computed}))} ${esc(T("rowHint"))}</p>`
+      : `<div class="zone-empty"><b>${esc(T("zoneNoneT"))}</b>${T("zoneNoneP", {list: nearby.map(z => `<a href="#${esc(z.firm_id)}" data-go="${esc(z.firm_id)}">${esc((firms.find(x => x.firm_id === z.firm_id) || {name: {value: z.firm}}).name.value)}</a>`).join(", ")})}</div>`,
+  };
+  $("panel").innerHTML = `<div class="pscroll" id="pscroll">
+    <div class="hero">${hi ? `<img src="${esc(hi.src)}" alt="">` : ""}
+      <div class="tools"><div><button class="ibtn" type="button" data-step="-1" aria-label="${esc(T("aPrevFirm"))}">${icon(I.up)}</button><button class="ibtn" type="button" data-step="1" aria-label="${esc(T("aNextFirm"))}">${icon(I.down)}</button><span>${pos + 1} / ${order.length}</span></div>
+        <button class="ibtn" type="button" id="pClose" aria-label="${esc(T("aClose"))}">${icon(I.close)}</button></div>
+      <div class="txt">${gradePill(G(f))} <span class="pill glass"${tipA(TIP("net"))}>${esc(f.network.value || T("noNet"))}</span>
+        <h2 id="pName">${esc(f.name.value)}</h2><div class="addr">${esc(s.address.value)}${f.website ? " · " + link("https://" + f.website, f.website) : ""}</div></div>
+      ${nImg ? `<button class="ibtn photo-btn" type="button" data-tab="evidence" aria-label="${esc(T("aPhotos", {n: nImg}))}">${icon(I.photo)}</button>` : ""}
+    </div>
+    <div class="stats">
+      <div class="stat" style="--accent:var(--blue)"${tipA(TIP("staff"))}><small class="has-tip">${esc(T("employees"))}</small><b>${val(f.employees)}</b><div class="sub">${conf(f.employees)}</div></div>
+      <div class="stat" style="--accent:var(--mint-2)"${tipA(TIP("revenue"))}><small class="has-tip">${esc(T("revenue"))}</small><b>${revenue(f)}</b><div class="sub">${esc(T("perEmp"))}</div></div>
+      <div class="stat" style="--accent:var(--orange)"${tipA(TIP("lanes"))}><small class="has-tip">${esc(T("inspectionLanes"))}</small><b>${val(s.lanes)}</b><div class="sub">${conf(s.lanes)}</div></div>
+      <div class="stat" style="--accent:var(--navy)"${tipA(TIP("ring"))}><small class="has-tip">${esc(T("coverage"))}</small><b>${filled(f)}/${CLIENT.length}</b><div class="sub">${esc(T("clientFields"))}</div></div>
+    </div>
+    ${alerts ? `<div class="alerts">${alerts}</div>` : ""}
+    <div class="tabs" role="tablist" aria-label="${esc(T("aPanel"))}">${tabs.map(([id, label, n]) => `<button type="button" role="tab" id="t-${id}" aria-controls="tb" aria-selected="${id === tab}" data-tab="${id}"${tipA(id === "overview" ? "" : TIP(id))}>${esc(label)}${n !== "" ? `<span class="n">${esc(n)}</span>` : ""}</button>`).join("")}</div>
+    <div class="tabbody" id="tb" role="tabpanel" aria-labelledby="t-${tab}">${body[tab]}</div></div>`;
+}
+
+// ---------- open / close ----------
+let returnFocus = null;
+function openFirm(id, keepTab, siteId = null) {
+  const f = firms.find(x => x.firm_id === id); if (!f) return;
+  if (!$("panel").classList.contains("open")) returnFocus = document.activeElement;
+  if (!keepTab) tab = "overview";
+  selected = id; selectedSite = siteId; history.replaceState(null, "", location.search + "#" + id);
+  $("panel").classList.add("open"); document.body.classList.add("has-panel"); $("panel").setAttribute("aria-hidden", "false"); $("hint").hidden = true;
+  drawPanel(f); drawList(); drawMap(f);
+  const c = $("list").querySelector(`.card[data-id="${CSS.escape(id)}"]`); if (c && wide()) c.scrollIntoView({block: "nearest"});
+  requestAnimationFrame(() => $("pClose") && $("pClose").focus({preventScroll: true}));
+}
+function closePanel() {
+  selected = null; history.replaceState(null, "", location.pathname + location.search);
+  $("panel").classList.remove("open"); document.body.classList.remove("has-panel"); $("panel").setAttribute("aria-hidden", "true"); $("hint").hidden = false;
+  drawList(); drawMap(null);
+  (returnFocus && document.contains(returnFocus) && returnFocus !== document.body ? returnFocus : $("q")).focus({preventScroll: true});
+}
+$("hintGo").addEventListener("click", () => openFirm(visible()[0].firm_id));
+$("panel").addEventListener("change", e => {
+  if (e.target.id !== "areaOrigin") return;
+  selectedSite = e.target.value;
+  const f = firms.find(x => x.firm_id === selected);
+  drawPanel(f); drawMap(f); $("areaOrigin").focus({preventScroll: true});
+});
+$("panel").addEventListener("click", e => {
+  const im = e.target.closest("[data-img]"); if (im) return lbOpen(im.dataset.img);
+  if (e.target.closest("#pClose")) return closePanel();
+  const st = e.target.closest("[data-step]");
+  if (st) { const order = visible().length ? visible() : firms, i = order.findIndex(x => x.firm_id === selected);
+    openFirm(order[(i + +st.dataset.step + order.length) % order.length].firm_id, true);
+    $("panel").querySelector(`[data-step="${st.dataset.step}"]`).focus(); return; }
+  const t = e.target.closest("[data-tab]");
+  if (t) { tab = t.dataset.tab; const top = $("pscroll").scrollTop; drawPanel(firms.find(x => x.firm_id === selected));
+    $("pscroll").scrollTop = t.classList.contains("photo-btn") ? $("panel").querySelector(".tabs").offsetTop : top; $("t-" + tab).focus({preventScroll: true}); return; }
+  const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); tab = "area"; openFirm(g.dataset.go, true); return; }
+  const r = e.target.closest("[data-obj]"); if (r) showObj(+r.dataset.obj);
+});
+$("panel").addEventListener("keydown", e => {
+  const r = e.target.closest("[data-obj]"); if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showObj(+r.dataset.obj); return; }
+  const t = e.target.closest('[role="tab"]');
+  if (t && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    const all = [...$("panel").querySelectorAll('[role="tab"]')], i = all.indexOf(t);
+    all[(i + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length].click();
+  }
+});
+function showObj(i) {
+  const m = objMarkers[i]; if (!m) return;
+  const z = zoneOf(firms.find(x => x.firm_id === selected)), k = z.objects[i].kind;
+  if (!shown[k]) { shown[k] = true; kindLayers[k].addTo(map); drawLayersChips(z); }
+  if (!wide()) window.scrollTo({top: 0, behavior: reduce ? "auto" : "smooth"});
+  const zoom = Math.max(map.getZoom(), 13);
+  map.flyTo(map.unproject(map.project(m.getLatLng(), zoom).add([panelW() / 2, 0]), zoom), zoom, {duration: reduce ? 0 : .6, animate: !reduce});
+  map.once("moveend", () => m.openPopup());
+}
+
+// ---------- photo viewer ----------
+let lbList = [], lbAt = 0;
+function lbShow(i) {
+  lbAt = (i + lbList.length) % lbList.length;
+  const {img, site} = lbList[lbAt];
+  $("lbImg").src = img.src; $("lbImg").alt = `${KINDNAME(img)} · ${site.address.value}`;
+  $("lbCap").innerHTML = caption(img, site);
+  $("lbCount").textContent = T("photoOf", {i: lbAt + 1, n: lbList.length});
+  $("lbPrev").hidden = $("lbNext").hidden = lbList.length < 2;
+}
+function lbOpen(ref) {
+  const [si, k] = ref.split(":").map(Number), f = firms.find(x => x.firm_id === selected);
+  lbList = f.sites.flatMap(s => (s.images || []).map(img => ({img, site: s})));
+  const before = f.sites.slice(0, si).reduce((n, s) => n + (s.images || []).length, 0);
+  lbShow(before + k); $("lb").showModal();
+}
+$("lbClose").addEventListener("click", () => $("lb").close());
+$("lbPrev").addEventListener("click", () => lbShow(lbAt - 1));
+$("lbNext").addEventListener("click", () => lbShow(lbAt + 1));
+$("lb").addEventListener("click", e => { if (e.target === $("lb")) $("lb").close(); });
+$("lb").addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); lbShow(lbAt - 1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); lbShow(lbAt + 1); }
+});
+document.addEventListener("keydown", e => {
+  if ($("lb").open) return;
+  if (e.key === "Escape" && selected) { e.preventDefault(); closePanel(); }
+  if (e.key === "/" && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
+});
+
+// ---------- language switch ----------
+function render() {
+  applyStatic(); drawKpis(); drawChips(); drawList();
+  const f = selected && firms.find(x => x.firm_id === selected);
+  drawMap(f || null, true);
+  if (f) drawPanel(f);
+  if ($("lb").open) lbShow(lbAt);
+}
+document.querySelector(".lang").addEventListener("click", e => {
+  const b = e.target.closest("[data-lang]"); if (!b || b.dataset.lang === lang) return;
+  lang = b.dataset.lang; localStorage.setItem("radarLang", lang);
+  const url = new URL(location.href);
+  if (url.searchParams.has("lang")) {
+    url.searchParams.set("lang", lang);
+    history.replaceState(null, "", url);
+  }
+  tipHide();
+  const top = $("pscroll") ? $("pscroll").scrollTop : 0;
+  render();
+  if ($("pscroll")) $("pscroll").scrollTop = top;
+});
+
+// ---------- tooltips ----------
+// One floating box for every element with data-tip: hover, keyboard focus, or a tap on touch screens.
+const tipBox = document.createElement("div"); tipBox.className = "tipbox"; tipBox.setAttribute("role", "tooltip"); tipBox.id = "tipbox";
+document.body.appendChild(tipBox);
+let tipFor = null, tipTimer = 0;
+function tipShow(el) {
+  if (!el || !el.dataset.tip) return tipHide();
+  tipFor = el; tipBox.textContent = el.dataset.tip; tipBox.classList.add("on");
+  const r = el.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), m = 8;
+  let top = r.top - b.height - m; if (top < m) top = r.bottom + m;
+  const left = Math.max(m, Math.min(window.innerWidth - b.width - m, r.left + r.width / 2 - b.width / 2));
+  tipBox.style.top = top + "px"; tipBox.style.left = left + "px";
+}
+function tipHide() { tipFor = null; tipBox.classList.remove("on"); }
+document.addEventListener("pointerover", e => { if (e.pointerType === "touch") return; const el = e.target.closest("[data-tip]"); if (el !== tipFor) el ? tipShow(el) : tipHide(); });
+document.addEventListener("focusin", e => { const el = e.target.closest("[data-tip]"); el ? tipShow(el) : tipHide(); });
+document.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") return tipHide();
+  const el = e.target.closest("[data-tip]"); clearTimeout(tipTimer); if (el) { tipShow(el); tipTimer = setTimeout(tipHide, 4000); } else tipHide(); });
+document.addEventListener("scroll", tipHide, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") tipHide(); });
+
+// ---------- start ----------
+applyStatic(); drawKpis(); drawChips(); drawList();
+map.fitBounds(allBounds, {padding: [60, 60]});
+drawMap(null);
+const start = location.hash.slice(1);
+if (firms.some(f => f.firm_id === start)) openFirm(start);
+</script>
+</body>
+</html>
